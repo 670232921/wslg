@@ -1,0 +1,21 @@
+[Unit]
+Description=WSLg Windows tray bridge
+After=dbus.socket
+Before=app-Feishu@autostart.service
+StartLimitIntervalSec=90
+StartLimitBurst=6
+
+[Service]
+Type=dbus
+BusName=org.kde.StatusNotifierWatcher
+Environment=DISPLAY=:0
+Environment=WSL_INTEROP=/run/WSL/1_interop
+Environment="WSL_DISTRO_NAME=@DISTRO@"
+ExecStart=/usr/bin/python -B -u "%h/.local/lib/wslg-tray/bridge.py" "@HOST@"
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=6
+KillMode=mixed
+
+[Install]
+WantedBy=default.target
