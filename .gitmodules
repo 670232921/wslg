@@ -1,0 +1,3 @@
+[submodule "vendor/weston"]
+	path = vendor/weston
+	url = ../weston-mirror.git
