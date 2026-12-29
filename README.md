@@ -1,3 +1,5 @@
+> **Custom WSLg build** — [Build and test the pinned Weston fork](docs/custom-weston.md) with the X11 window hide and image clipboard fixes.
+
 # Welcome to WSLg
 WSLg is short for *Windows Subsystem for Linux GUI* and the purpose of the project is to enable support for running Linux GUI applications (X11 and Wayland) on Windows in a fully integrated desktop experience. 
 
