@@ -12,6 +12,11 @@ internal static class TraySmoke
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         using var shell = new Shell();
+        var hints = Hotkeys.Parse("""{"allow":["Alt+T"],"focus":{"Alt+T":["Demo (Linux)"],"Alt+S":["Other"]}}""");
+        var titles = hints["Alt+T"].Focus!;
+        if (hints.Count != 1 || !RemoteFocus.Matches("(8) Demo (Linux)", titles) ||
+            RemoteFocus.Matches("Other - Demo (Linux)", titles) || RemoteFocus.Matches("Demo (Other)", titles))
+            throw new InvalidOperationException("Remote window match");
         var policy = Hotkeys.Parse("""{"allow":["Ctrl+Alt+Shift+F11","F12","X","Ctrl+*","Ctrl+Alt+Shift+F11"]}""");
         if (policy.Count != 1 || Hotkeys.Parse("{}").Count != 0 ||
             Hotkeys.Parse("""{"allow":"Alt+P"}""").Count != 0)

@@ -74,7 +74,10 @@ shortcuts. Older Linux-side search settings have no effect.
 
 ```json
 {
-  "allow": ["Ctrl+Alt+J", "Ctrl+Shift+F8"]
+  "allow": ["Ctrl+Alt+J", "Ctrl+Shift+F8"],
+  "focus": {
+    "Ctrl+Alt+J": ["Demo (Linux)"]
+  }
 }
 ```
 
@@ -82,6 +85,11 @@ shortcuts. Older Linux-side search settings have no effect.
   `Alt+`, `Shift+` in that order and an uppercase letter or digit. Function
   keys F1 through F24 except F12 can also stand alone. Invalid entries are
   ignored. Windows may reserve some combinations for other uses.
+- `focus` is optional. Only add it if the app handles the action but leaves
+  the window behind another app. Use the full Windows title including the
+  distribution suffix. An initial unread count like `(3)` or `[3]` is ignored.
+  The host only restores a unique matching msrdc RemoteApp window after the
+  matching X11 dispatch succeeds. It stops if you switch applications.
 - Configure the same shortcut as a **global** binding in the Linux app.
   The app may already be running. Its tray registration is irrelevant.
   During registration Windows reserves that combination across applications.
@@ -96,7 +104,8 @@ a short-lived X11 helper tests those combinations on the root window with
 its own requests. A conflict indicates a live grab. The Windows host checks
 the reported set against its own policy before calling
 [RegisterHotKey](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-registerhotkey).
-Registration conflicts are retried after 30 seconds. There is no command, URI, arbitrary key or policy-update action
+Registration conflicts are retried after 30 seconds. Only Windows can supply
+focus hints. There is no command, URI, arbitrary key or policy-update action
 on this protocol.
 
 On a hotkey message the helper rechecks the grab and modifier state and uses
@@ -142,7 +151,7 @@ The Windows test creates a temporary icon and dispatches test events to its own
 window. It exercises left and middle clicks, double-click suppression, the context
 menu, a nested menu action and removal. It also tests the policy parser,
 rejection of unlisted keys, a temporary Ctrl+Alt+Shift+F11 registration,
-a simulated callback and unregistering.
+a simulated callback, unregistering and window matching.
 
 ```bash
 python tray/install.py --test

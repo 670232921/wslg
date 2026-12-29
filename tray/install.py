@@ -26,7 +26,7 @@ def local_app_data():
 
 
 def build(directory, test):
-    for name in ("Shell.cs", "Program.cs", "Toasts.cs", "Hotkeys.cs", "WSLgTray.csproj"):
+    for name in ("Shell.cs", "Program.cs", "Toasts.cs", "Hotkeys.cs", "RemoteFocus.cs", "WSLgTray.csproj"):
         shutil.copyfile(HERE / "windows" / name, directory / name)
     options = []
     if test:

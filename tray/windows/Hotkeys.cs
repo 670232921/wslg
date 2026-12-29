@@ -5,13 +5,16 @@ using System.Text.Json;
 // reports which of those names have a live X11 root grab.
 internal sealed class Hotkeys : IDisposable
 {
-    internal readonly record struct Chord(uint Modifiers, uint Key);
+    internal readonly record struct Chord(uint Modifiers, uint Key, string[]? Focus = null);
     const uint NoRepeat = 0x4000;
     const int FirstId = 0x4700;
     readonly Dictionary<string, Chord> allowed;
     readonly Dictionary<int, string> active = new();
     readonly Action<object> send;
+    readonly RemoteFocus focus = new();
     IntPtr window;
+    uint sequence;
+    string? pending;
 
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint key);
@@ -64,6 +67,18 @@ internal sealed class Hotkeys : IDisposable
                      && f is >= 1 and <= 24 and not 12 && key == $"F{f}")
                 result[name] = new(mods, 0x70 + f - 1);
         }
+        if (root.TryGetProperty("focus", out var rules) && rules.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var rule in rules.EnumerateObject())
+            {
+                if (!result.TryGetValue(rule.Name, out var chord) ||
+                    rule.Value.ValueKind != JsonValueKind.Array || rule.Value.GetArrayLength() > 8)
+                    continue;
+                var titles = rule.Value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String)
+                    .Select(v => v.GetString()!).Where(s => s.Length is > 0 and <= 256).ToArray();
+                result[rule.Name] = chord with { Focus = titles };
+            }
+        }
         return result;
     }
 
@@ -81,6 +96,7 @@ internal sealed class Hotkeys : IDisposable
             {
                 UnregisterHotKey(window, id);
                 active.Remove(id);
+                if (pending == name) { pending = null; focus.Begin(0, null); }
                 send(new { op = "shortcut-status", status = "released", shortcut = name });
             }
             else if (RegisterHotKey(window, id, chord.Modifiers | NoRepeat, chord.Key))
@@ -100,12 +116,21 @@ internal sealed class Hotkeys : IDisposable
         var chord = allowed[name];
         if ((info.ToInt64() >> 16) != chord.Key || (info.ToInt64() & 15) != chord.Modifiers)
             return false;
-        send(new { op = "x11-activate", shortcut = name });
+        pending = name;
+        focus.Begin(++sequence, chord.Focus);
+        send(new { op = "x11-activate", shortcut = name, id = sequence });
         return true;
+    }
+
+    public void Confirm(string name, uint id)
+    {
+        if (name == pending && id == sequence) focus.Confirm(id);
     }
 
     void Clear()
     {
+        pending = null;
+        focus.Begin(0, null);
         foreach (int id in active.Keys) UnregisterHotKey(window, id);
         active.Clear();
     }
@@ -113,5 +138,6 @@ internal sealed class Hotkeys : IDisposable
     public void Dispose()
     {
         Clear();
+        focus.Dispose();
     }
 }

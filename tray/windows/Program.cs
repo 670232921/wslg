@@ -66,6 +66,7 @@ internal static class Program
                         {
                             switch (packet.Op)
                             {
+                                case "x11-dispatched": shell.Shortcuts.Confirm(packet.Key, packet.Id); break;
                                 case "x11-grabs": shell.Shortcuts.Apply(shell.Handle, packet.Shortcuts); break;
                                 case "notify": toasts.Show(packet); break;
                                 case "withdraw": toasts.Remove(packet.Id, packet.Key); break;

@@ -50,7 +50,8 @@ class ShortcutTests(unittest.TestCase):
         self.assertEqual(self.events, [dict(op="x11-grabs", key="x11", shortcuts=["Ctrl+J"])])
         self.keys.receive(dict(op="x11-activate", shortcut="Alt+J"))
         self.assertEqual(self.x.XPending(self.d), 0)
-        self.keys.receive(dict(op="x11-activate", shortcut="Ctrl+J"))
+        self.keys.receive(dict(op="x11-activate", shortcut="Ctrl+J", id=17))
+        self.assertEqual(self.events[-1], dict(op="x11-dispatched", key="Ctrl+J", id=17))
         self.x.XSync(self.d, 0)
         class Event(c.Structure):
             _fields_ = [("kind", c.c_int), ("serial", c.c_ulong), ("sent", c.c_int),

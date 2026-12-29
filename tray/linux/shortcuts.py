@@ -66,3 +66,5 @@ class Shortcuts:
         elif name in self.active:
             if self.run("activate", name) is None:
                 self.refresh()
+            else:
+                self.send(dict(op="x11-dispatched", key=name, id=packet.get("id", 0)))
