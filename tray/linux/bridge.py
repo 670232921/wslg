@@ -14,6 +14,7 @@ import dbus.service
 from gi.repository import GLib
 
 from icons import render
+import shortcuts
 from notifications import Notifications, IFACE as NOTIFICATIONS
 
 
@@ -272,6 +273,7 @@ class Bridge:
         self.child = subprocess.Popen([host], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         bus = dbus.SessionBus()
         self.watcher = Watcher(bus, self.send)
+        self.shortcuts = shortcuts.Shortcuts(self.send)
         self.notifications = None
         if not bus.name_has_owner(NOTIFICATIONS):
             try:
@@ -304,7 +306,11 @@ class Bridge:
             data, self.buffer = self.buffer.split(b"\n", 1)
             try:
                 packet = json.loads(data)
-                if packet.get("op") in ("invoke", "dismiss"):
+                if packet.get("op") == "ready":
+                    self.shortcuts.configure(packet.get("allow"))
+                elif packet.get("op") in ("shortcut-status", "x11-activate"):
+                    self.shortcuts.receive(packet)
+                elif packet.get("op") in ("invoke", "dismiss"):
                     if self.notifications:
                         self.notifications.receive(packet)
                 elif packet.get("op") == "toast-status":

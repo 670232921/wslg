@@ -26,7 +26,7 @@ def local_app_data():
 
 
 def build(directory, test):
-    for name in ("Shell.cs", "Program.cs", "Toasts.cs", "WSLgTray.csproj"):
+    for name in ("Shell.cs", "Program.cs", "Toasts.cs", "Hotkeys.cs", "WSLgTray.csproj"):
         shutil.copyfile(HERE / "windows" / name, directory / name)
     options = []
     if test:
@@ -48,7 +48,13 @@ def smoke(directory):
     print("PASS Windows icon, activation, menu, nested click and cleanup")
 
 
-def install(output, dest):
+def build_helper(target):
+    subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra",
+                    HERE / "linux/x11-shortcuts.c", "-o", target, "-lX11", "-l:libXtst.so.6"],
+                   check=True)
+
+
+def install(output, dest, helper):
     dest.mkdir(exist_ok=True)
     ctl = ["systemctl", "--user"]
     active = subprocess.run([*ctl, "is-active", "--quiet", UNIT]).returncode == 0
@@ -67,7 +73,7 @@ def install(output, dest):
                     if attempt == 19:
                         raise
                     time.sleep(0.15)
-        subprocess.run(["bash", HERE / "linux/install.sh", dest / "WSLgTray.exe"], check=True)
+        subprocess.run(["bash", HERE / "linux/install.sh", dest / "WSLgTray.exe", helper], check=True)
     finally:
         if active:
             subprocess.run([*ctl, "start", UNIT], check=True)
@@ -81,12 +87,15 @@ def main():
     if not os.getenv("WSL_DISTRO_NAME"):
         parser.error("Run inside the target WSL distribution")
     folder = local_app_data()
-    with tempfile.TemporaryDirectory(dir=folder, prefix="WSLgTray-build-") as tmp:
+    with tempfile.TemporaryDirectory(dir=folder, prefix="WSLgTray-build-") as tmp, \
+            tempfile.TemporaryDirectory() as staging:
+        helper = Path(staging) / "x11-shortcuts"
+        build_helper(helper)
         output = build(Path(tmp), args.test)
         if args.test:
             smoke(output)
         else:
-            install(output, folder / "WSLgTray")
+            install(output, folder / "WSLgTray", helper)
 
 
 if __name__ == "__main__":

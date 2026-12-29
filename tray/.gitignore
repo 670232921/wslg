@@ -1,0 +1,6 @@
+shortcuts.json
+__pycache__/
+linux/x11-shortcuts
+windows/bin/
+windows/obj/
+*.pdb

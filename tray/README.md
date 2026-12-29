@@ -1,7 +1,8 @@
 # WSLg Tray
 
 This optional bridge displays Linux StatusNotifierItem (SNI) icons in the Windows
-notification area and forwards desktop notifications to Windows Notification Center.
+notification area, forwards desktop notifications to Windows Notification Center,
+and can bridge selected global shortcuts from X11 applications.
 It works alongside WSLg without patching Weston or rebuilding
 a system image. It supports **one WSL distribution per Windows installation**.
 Legacy XEmbed-only applications are outside its scope.
@@ -46,7 +47,9 @@ under **Settings → System → Notifications → WSLg Tray**.
 ## Install
 
 Use a WSL2 distro with systemd user services, Windows interop, a session D-Bus,
-and `python` with PyGObject, dbus-python and Pillow. The Windows side needs the
+and `python` with PyGObject, dbus-python and Pillow. The helper build needs
+a C11 compiler, X11 headers and the XTEST runtime (on Ubuntu,
+`build-essential libx11-dev libxtst6`). The Windows side needs the
 .NET 9 SDK and Windows Desktop runtime. Run inside the target distribution from the root of the WSLg checkout.
 The installer runs the Windows .NET SDK through WSL interop. The first build
 needs the Windows SDK reference pack and Microsoft.Toolkit.Uwp.Notifications
@@ -61,6 +64,55 @@ Installation is per user. The Windows host is under `%LOCALAPPDATA%\WSLgTray`.
 The Linux runtime is copied to `~/.local/lib/wslg-tray`, so changing Git branches
 does not replace the running version. Run the installer again to update it.
 The bridge starts with the WSL user manager. It does not start WSL at Windows login.
+
+## Windows shortcuts for X11 applications
+
+The Windows host reads `%LOCALAPPDATA%\WSLgTray\shortcuts.json` at startup.
+Create this file **on Windows** and restart the user service in WSL with
+`systemctl --user restart wslg-tray`. A missing or invalid policy enables no
+shortcuts. Older Linux-side search settings have no effect.
+
+```json
+{
+  "allow": ["Ctrl+Alt+J", "Ctrl+Shift+F8"]
+}
+```
+
+- `allow` accepts up to 32 exact combinations. Use the modifiers `Ctrl+`,
+  `Alt+`, `Shift+` in that order and an uppercase letter or digit. Function
+  keys F1 through F24 except F12 can also stand alone. Invalid entries are
+  ignored. Windows may reserve some combinations for other uses.
+- Configure the same shortcut as a **global** binding in the Linux app.
+  The app may already be running. Its tray registration is irrelevant.
+  During registration Windows reserves that combination across applications.
+  Removing a binding or exiting the app releases it on the next scan.
+  Setting `"allow": []` and restarting disables all probing and registration.
+
+### How registration works
+
+The host sends allowed names over the existing private pipe. Every 1.5 seconds
+a short-lived X11 helper tests those combinations on the root window with
+[GrabKey](https://man.archlinux.org/man/XGrabKey.3.en) and immediately releases
+its own requests. A conflict indicates a live grab. The Windows host checks
+the reported set against its own policy before calling
+[RegisterHotKey](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-registerhotkey).
+Registration conflicts are retried after 30 seconds. There is no command, URI, arbitrary key or policy-update action
+on this protocol.
+
+On a hotkey message the helper rechecks the grab and modifier state and uses
+[XTEST](https://xorg.freedesktop.org/archive/X11R7.7/doc/libXtst/xtestlib.html)
+to deliver the chord through X11. A temporary input-only window supplies a
+focus path even when the Windows foreground app has no X11 window. The helper
+restores the previous X focus and releases only modifiers it pressed. It skips
+delivery during an active keyboard grab. It never subscribes to typed input.
+
+This supports core X11 root grabs on the current display with a conventional
+keyboard mapping. It does not implement Wayland portal shortcuts, XI2-only
+grabs or application-local accelerators. The policy authorizes combinations,
+not the identity of an X client. Any client on the same X server can claim
+an allowed combination. The policy limits bridge requests. It cannot isolate
+the Windows account from WSL processes with direct write access to its files.
+Keep local policy and build output outside the source tree.
 
 ## Manage in WSL
 
@@ -77,16 +129,20 @@ restores both. Quitting an application from its own tray menu actually exits it.
 
 ## Test
 
-Linux tests create a private bus and a synthetic application.
+Linux tests use a private bus and synthetic applications. The shortcut tests
+require Xvfb and xauth and refuse to use a regular display.
 
 ```bash
+xvfb-run -a python -B tray/tests/test_shortcuts.py
 WSLG_TRAY_TEST_BUS=1 dbus-run-session -- python -B tray/tests/test_bridge.py
 WSLG_TRAY_TEST_BUS=1 dbus-run-session -- python -B tray/tests/test_notifications.py
 ```
 
 The Windows test creates a temporary icon and dispatches test events to its own
 window. It exercises left and middle clicks, double-click suppression, the context
-menu, a nested menu action and removal.
+menu, a nested menu action and removal. It also tests the policy parser,
+rejection of unlisted keys, a temporary Ctrl+Alt+Shift+F11 registration,
+a simulated callback and unregistering.
 
 ```bash
 python tray/install.py --test

@@ -17,6 +17,7 @@ internal sealed class Packet
     public string Key { get; set; } = "";
     public string Identity { get; set; } = "";
     public string Title { get; set; } = "";
+    public string[]? Shortcuts { get; set; }
     public string App { get; set; } = "";
     public string Body { get; set; } = "";
     public uint Id { get; set; }
@@ -65,6 +66,7 @@ internal static class Program
                         {
                             switch (packet.Op)
                             {
+                                case "x11-grabs": shell.Shortcuts.Apply(shell.Handle, packet.Shortcuts); break;
                                 case "notify": toasts.Show(packet); break;
                                 case "withdraw": toasts.Remove(packet.Id, packet.Key); break;
                                 case "icon": shell.UpdateIcon(packet); break;
@@ -84,7 +86,7 @@ internal static class Program
             }
         }) { IsBackground = true };
         reader.Start();
-        Send(new { op = "ready" });
+        Send(new { op = "ready", allow = shell.Shortcuts.Allowed });
         Application.Run();
     }
 }

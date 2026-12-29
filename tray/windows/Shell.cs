@@ -6,6 +6,7 @@ using System.Text;
 // One invisible top-level window receives callbacks for all icons and TaskbarCreated.
 internal sealed class Shell : Form
 {
+    public Hotkeys Shortcuts { get; } = new();
     const int Callback = 0x8019;
     const uint Add = 0, Modify = 1, Delete = 2, SetVersion = 4;
     const uint MessageFlag = 1, IconFlag = 2, TipFlag = 4, GuidFlag = 32, ShowTip = 128;
@@ -124,6 +125,7 @@ internal sealed class Shell : Form
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == 0x0312 && Shortcuts.OnHotKey(m.WParam, m.LParam)) return; // WM_HOTKEY
         if (m.Msg == taskbarCreated && taskbarCreated != 0)
         {
             foreach (var e in icons.Values) { e.Added = false; Publish(e); }
@@ -189,6 +191,7 @@ internal sealed class Shell : Form
         {
             foreach (var key in ids.Keys.ToArray()) RemoveIcon(key);
             menu?.Dispose();
+            Shortcuts.Dispose();
         }
         base.Dispose(disposing);
     }

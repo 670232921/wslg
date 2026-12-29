@@ -12,6 +12,28 @@ internal static class TraySmoke
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         using var shell = new Shell();
+        var policy = Hotkeys.Parse("""{"allow":["Ctrl+Alt+Shift+F11","F12","X","Ctrl+*","Ctrl+Alt+Shift+F11"]}""");
+        if (policy.Count != 1 || Hotkeys.Parse("{}").Count != 0 ||
+            Hotkeys.Parse("""{"allow":"Alt+P"}""").Count != 0)
+            throw new InvalidOperationException("Unexpected policy");
+        var packets = new List<System.Text.Json.JsonElement>();
+        using (var keys = new Hotkeys(policy, p => packets.Add(System.Text.Json.JsonSerializer.SerializeToElement(p))))
+        {
+            keys.Apply(shell.Handle, ["Ctrl+J"]);
+            if (packets.Count != 0) throw new InvalidOperationException("Unapproved shortcut");
+            keys.Apply(shell.Handle, ["Ctrl+Alt+Shift+F11", "Ctrl+J"]);
+            keys.Apply(shell.Handle, ["Ctrl+Alt+Shift+F11"]);
+            if (packets.Count != 1 || packets[0].GetProperty("status").GetString() != "registered")
+                throw new InvalidOperationException("Shortcut registration");
+            var hotkeyId = new IntPtr(0x4701);
+            var info = new IntPtr((0x7a << 16) | 7);
+            if (keys.OnHotKey(hotkeyId, IntPtr.Zero) || !keys.OnHotKey(hotkeyId, info) ||
+                packets[1].GetProperty("shortcut").GetString() != "Ctrl+Alt+Shift+F11")
+                throw new InvalidOperationException("Shortcut callback");
+            keys.Apply(shell.Handle, []);
+            if (packets.Count != 3 || packets[2].GetProperty("status").GetString() != "released"
+                || keys.OnHotKey(hotkeyId, info)) throw new InvalidOperationException("Stale shortcut");
+        }
         const string key = "private-tray-test";
         var image = new Packet {
             Key = key, Title = "WSLg Tray Test", Identity = "wsldemo:smoke",
