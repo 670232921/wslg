@@ -14,6 +14,7 @@ import dbus.service
 from gi.repository import GLib
 
 from icons import render
+from notifications import Notifications, IFACE as NOTIFICATIONS
 
 
 WATCH = "org.kde.StatusNotifierWatcher"
@@ -73,6 +74,7 @@ class Item:
         self.proxy = proxy(bridge.bus, sender, path)
         pid = proxy(bridge.bus, "org.freedesktop.DBus", "/org/freedesktop/DBus").GetConnectionUnixProcessID(
             sender, dbus_interface="org.freedesktop.DBus", signature="s", timeout=1)
+        self.pid = int(pid)
         self.app = Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip()
         self.menu = None
         self.actions = set()
@@ -268,7 +270,15 @@ class Bridge:
         self.loop = GLib.MainLoop()
         self.buffer = b""
         self.child = subprocess.Popen([host], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        self.watcher = Watcher(dbus.SessionBus(), self.send)
+        bus = dbus.SessionBus()
+        self.watcher = Watcher(bus, self.send)
+        self.notifications = None
+        if not bus.name_has_owner(NOTIFICATIONS):
+            try:
+                self.notifications = Notifications(bus, self.watcher, self.send)
+                log("notification service ready")
+            except dbus.DBusException as error:
+                log("notification service unavailable", error.get_dbus_name())
         self.status = 0
         GLib.io_add_watch(self.child.stdout, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.read)
         for signum in (signal.SIGTERM, signal.SIGINT):
@@ -293,7 +303,14 @@ class Bridge:
         while b"\n" in self.buffer:
             data, self.buffer = self.buffer.split(b"\n", 1)
             try:
-                self.watcher.receive(json.loads(data))
+                packet = json.loads(data)
+                if packet.get("op") in ("invoke", "dismiss"):
+                    if self.notifications:
+                        self.notifications.receive(packet)
+                elif packet.get("op") == "toast-status":
+                    log("Windows notifications", packet.get("status"))
+                else:
+                    self.watcher.receive(packet)
             except Exception as error:
                 log("request failed", type(error).__name__)
         return True

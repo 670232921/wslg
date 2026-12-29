@@ -17,6 +17,12 @@ internal sealed class Packet
     public string Key { get; set; } = "";
     public string Identity { get; set; } = "";
     public string Title { get; set; } = "";
+    public string App { get; set; } = "";
+    public string Body { get; set; } = "";
+    public uint Id { get; set; }
+    public int Timeout { get; set; }
+    public bool Silent { get; set; }
+    public bool Transient { get; set; }
     public string Pixels { get; set; } = "";
     public bool LeftMenu { get; set; }
     public Row[] Rows { get; set; } = [];
@@ -40,6 +46,7 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         using var shell = new Shell();
+        using var toasts = new Toasts(shell);
         using var retry = new System.Windows.Forms.Timer { Interval = 5000, Enabled = true };
         retry.Tick += (_, _) => shell.Retry();
         var reader = new Thread(() => {
@@ -58,6 +65,8 @@ internal static class Program
                         {
                             switch (packet.Op)
                             {
+                                case "notify": toasts.Show(packet); break;
+                                case "withdraw": toasts.Remove(packet.Id, packet.Key); break;
                                 case "icon": shell.UpdateIcon(packet); break;
                                 case "remove": shell.RemoveIcon(packet.Key); break;
                                 case "menu": shell.ShowMenu(packet); break;

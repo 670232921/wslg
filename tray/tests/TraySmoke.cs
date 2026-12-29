@@ -38,6 +38,17 @@ internal static class TraySmoke
         ((ToolStripMenuItem)menu.Items[0]).DropDownItems[0].PerformClick();
         shell.RemoveIcon(key);
         Signal(0x208); // Do not dispatch to removed items.
+        var notice = new Packet {
+            Id = 3, Key = new string('a', 32), Title = "Feishu <&>", Body = "Hello <audio/>",
+            Rows = [new Row { Id = 1, Label = "OK & Go" }], Silent = true
+        };
+        var xml = System.Xml.Linq.XElement.Parse(Toasts.Payload(notice));
+        string link = (string)xml.Descendants("action").Single().Attribute("arguments")!;
+        if (xml.Descendants("audio").Count() != 1 ||
+            !Toasts.ParseAction(link, out uint id, out string token, out int action) ||
+            id != notice.Id || token != notice.Key || action != 1 ||
+            Toasts.ParseAction("file:invalid", out _, out _, out _))
+            throw new InvalidOperationException("Unsafe or malformed toast XML");
         Program.Send(new { op = "done" });
     }
 }

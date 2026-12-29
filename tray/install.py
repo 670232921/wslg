@@ -26,15 +26,15 @@ def local_app_data():
 
 
 def build(directory, test):
-    for name in ("Shell.cs", "Program.cs", "WSLgTray.csproj"):
+    for name in ("Shell.cs", "Program.cs", "Toasts.cs", "WSLgTray.csproj"):
         shutil.copyfile(HERE / "windows" / name, directory / name)
     options = []
     if test:
         shutil.copyfile(HERE / "tests/TraySmoke.cs", directory / "TraySmoke.cs")
         options = ["-p:OutputType=Exe", "-p:StartupObject=TraySmoke"]
-    # A local-only source keeps restore offline. All dependencies are in the SDK.
+    # Restore the Windows SDK reference pack and notification package from NuGet.
     subprocess.run(["dotnet.exe", "publish", "WSLgTray.csproj", "-c", "Release",
-                    "-o", "dist", "--no-self-contained", "-p:RestoreSources=.",
+                    "-o", "dist", "--no-self-contained", "-p:RestoreSources=https://api.nuget.org/v3/index.json",
                     "-p:UseSharedCompilation=false", *options], cwd=directory, check=True)
     return directory / "dist"
 
@@ -55,7 +55,9 @@ def install(output, dest):
     if active:
         subprocess.run([*ctl, "stop", UNIT], check=True)
     try:
-        for source in output.glob("WSLgTray.*"):
+        for source in output.iterdir():
+            if not source.is_file() or not source.name.endswith((".dll", ".exe", ".json", ".pdb")):
+                continue
             # Interop can return just before the previous process releases its EXE.
             for attempt in range(20):
                 try:

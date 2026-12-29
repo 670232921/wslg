@@ -1,7 +1,8 @@
 # WSLg Tray
 
 This optional bridge displays Linux StatusNotifierItem (SNI) icons in the Windows
-notification area. It works alongside WSLg without patching Weston or rebuilding
+notification area and forwards desktop notifications to Windows Notification Center.
+It works alongside WSLg without patching Weston or rebuilding
 a system image. It supports **one WSL distribution per Windows installation**.
 Legacy XEmbed-only applications are outside its scope.
 
@@ -20,13 +21,37 @@ Legacy XEmbed-only applications are outside its scope.
 - Windows chooses which icons start under the taskbar overflow arrow. Drag an
   icon out of overflow to keep it in the visible notification area.
 
+## Desktop notifications
+
+When the session bus does not already have a notification server, the bridge
+provides [org.freedesktop.Notifications](https://specifications.freedesktop.org/notification/latest/protocol.html).
+Other applications using this interface can also send notifications. Windows
+controls banners, notification history, Do Not Disturb and lock screen previews
+under **Settings → System → Notifications → WSLg Tray**.
+
+- The bridge passes labels and plain text to Windows. It flattens markup and
+  never follows links in the body. Windows can retain previews in notification
+  history. The bridge does not log titles or bodies. The host caches app icons
+  under `%LOCALAPPDATA%\WSLgTray\Icons`.
+- Clicking a banner invokes the application's default action. If no default
+  exists, the matching tray item receives an activation request when available.
+  An application chooses whether it opens a conversation or its main window.
+- Up to five action buttons, replacement, explicit withdrawal, expiration, and
+  the silent hint are supported. The bridge keeps at most 128 active records.
+  Action handles are valid only for the running session. Windows may still have
+  older records after the service restarts.
+- The bridge does not forward inline replies. Applications using only a custom
+  popup or the portal API need their own support.
+
 ## Install
 
 Use a WSL2 distro with systemd user services, Windows interop, a session D-Bus,
 and `python` with PyGObject, dbus-python and Pillow. The Windows side needs the
 .NET 9 SDK and Windows Desktop runtime. Run inside the target distribution from the root of the WSLg checkout.
-The installer invokes the Windows SDK through WSL interop and uses a temporary
-build directory in the Windows user profile.
+The installer runs the Windows .NET SDK through WSL interop. The first build
+needs the Windows SDK reference pack and Microsoft.Toolkit.Uwp.Notifications
+7.1.3 from NuGet. Build files are staged under the Windows user profile and
+removed after installation.
 
 ```bash
 python tray/install.py
@@ -56,6 +81,7 @@ Linux tests create a private bus and a synthetic application.
 
 ```bash
 WSLG_TRAY_TEST_BUS=1 dbus-run-session -- python -B tray/tests/test_bridge.py
+WSLG_TRAY_TEST_BUS=1 dbus-run-session -- python -B tray/tests/test_notifications.py
 ```
 
 The Windows test creates a temporary icon and dispatches test events to its own
@@ -64,4 +90,13 @@ menu, a nested menu action and removal.
 
 ```bash
 python tray/install.py --test
+```
+
+To exercise the installed bridge, run the optional live test. It displays
+synthetic notifications, checks their tags and payloads in Windows history,
+invokes the WSLg Tray activation handler for the test notification and removes
+the test records. It never sends a chat message.
+
+```bash
+python -B tray/tests/test_live_notifications.py
 ```

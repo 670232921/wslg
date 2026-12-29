@@ -6,7 +6,7 @@ distro=$WSL_DISTRO_NAME
 dest=$HOME/.local/lib/wslg-tray
 systemd_dir=$HOME/.config/systemd/user
 mkdir -p "$dest" "$systemd_dir"
-install -m 644 bridge.py icons.py "$dest/"
+install -m 644 bridge.py icons.py notifications.py "$dest/"
 python - "$host" "$distro" "$systemd_dir/wslg-tray.service" <<'PY'
 import sys
 from pathlib import Path
