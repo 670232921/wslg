@@ -52,6 +52,54 @@ static int pump(int fd,uint32_t flags,void*arg) {
 	xcb_flush(w->conn);
 	return 0;
 }
+/* Start as an X11 requestor, then consume the Weston seat's offer in the
+ * same way the RDP backend requests image/bmp. The output is binary. */
+static int
+export_selection(struct weston_wm *wm, const char *mime, int fd)
+{
+	struct weston_compositor compositor = {0};
+	struct weston_xserver *srv = wm->server;
+	xcb_connection_t *c = wm->conn;
+	xcb_get_selection_owner_reply_t *reply;
+	bool sent = false;
+
+	compositor.wl_display = wl_display_create();
+	srv->compositor = &compositor;
+	testseat.compositor = &compositor;
+	testseat.selection_data_source = NULL;
+	wl_signal_init(&testseat.selection_signal);
+	reply = xcb_get_selection_owner_reply(c,
+		xcb_get_selection_owner(c, wm->atom.clipboard), NULL);
+	if (!reply || !reply->owner)
+		return 2;
+	wm->selection_owner = reply->owner;
+	free(reply);
+	uint32_t flags = XCB_EVENT_MASK_PROPERTY_CHANGE;
+	xcb_change_window_attributes(c, wm->selection_window, XCB_CW_EVENT_MASK, &flags);
+	xcb_convert_selection(c, wm->selection_window, wm->atom.clipboard,
+			      wm->atom.targets, wm->atom.wl_selection, XCB_CURRENT_TIME);
+	xcb_flush(c);
+	alarm(15);
+	while (wl_event_loop_dispatch(srv->loop, 100) >= 0 && !xcb_connection_has_error(c)) {
+		pump(fd, 0, wm);
+		struct weston_data_source *s = testseat.selection_data_source;
+		if (!s)
+			continue;
+		if (!sent) {
+			char **name;
+			int matches = 0;
+			wl_array_for_each(name, &s->mime_types)
+				matches += !strcmp(*name, mime);
+			if (matches != 1)
+				return 3;
+			sent = true;
+			s->send(s, mime, STDOUT_FILENO);
+		}
+		if (!wm->image_export && wm->data_source_fd < 0)
+			return 0;
+	}
+	return 4;
+}
 int main(int argc,char **argv) {
 	if(argc!=3) return 1;
 	input=argv[1];
@@ -75,8 +123,12 @@ int main(int argc,char **argv) {
 	A(targets,"TARGETS");A(timestamp,"TIMESTAMP");A(clipboard,"CLIPBOARD");
 	A(image_bmp,"image/bmp");A(image_png,"image/png");A(utf8_string,"UTF8_STRING");
 	A(text,"TEXT");A(incr,"INCR");A(clipboard_manager,"CLIPBOARD_MANAGER");
+	A(wl_selection,"WL_SELECTION");
 	int fd=xcb_get_file_descriptor(c);
 	wl_event_loop_add_fd(srv.loop,fd,WL_EVENT_READABLE,pump,&wm);
+	wm.data_source_fd = -1;
+	if (!strcmp(input,"--export"))
+		return export_selection(&wm, argv[2], fd);
 	xcb_set_selection_owner(c,wm.selection_window,wm.atom.clipboard,XCB_CURRENT_TIME);
 	xcb_flush(c);
 	puts("ready");fflush(stdout);

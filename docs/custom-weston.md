@@ -9,9 +9,16 @@ smaller rebuild for an existing 1.0.79 installation.
 | `working` | Microsoft's integration branch |
 | `custom/stable` | Includes [PR #181](https://github.com/microsoft/weston-mirror/pull/181) for prompt window hiding and adds PNG and BMP clipboard targets |
 
-The clipboard change handles images from Windows to X11. It converts supported
-24-bit and 32-bit BMP images to RGB PNG on demand and uses X11 INCR for large
-transfers. File drag-and-drop and image export to Windows are outside this patch.
+Clipboard images travel in both directions. Windows 24-bit and 32-bit BMP
+offers are available to X11 applications as PNG. For the reverse direction,
+an X11 image/png offer is advertised to RDP as image/bmp. When Windows asks
+for the image, a worker converts it to padded, bottom-up 24-bit BGR on a
+white background. The RDP backend removes the file header to send CF_DIB.
+Transparent pixels are flattened. X11 file URIs are not forwarded.
+
+The export path supports direct and incremental transfers. It allows one
+pending image request, limits each buffer to 128 MiB and expires a stalled
+transfer after 15 seconds.
 
 ## Check out the source
 
@@ -72,7 +79,9 @@ CHROME=/opt/google/chrome/chrome tests/clipboard/run.sh "$WORK"
 
 The harness links the selection objects compiled for the image. It covers
 UTF-8 text, BMP and PNG, padded and top-down rows, malformed data, repeated
-reads, large transfers and GTK paste. The optional test checks Ctrl+V on a
+reads, large transfers and GTK paste. The reverse tests exercise X11 TARGETS discovery, the Weston seat offer,
+direct and incremental PNG reads, DIB decoding, alpha compositing, malformed
+input and UTF-8 text. The optional test checks Ctrl+V on a
 temporary local page with a separate browser profile. These tests do not
 exercise a live Windows RDP connection.
 

@@ -33,6 +33,6 @@ DESTDIR=/work/stage meson install --no-rebuild -C clipbuild --strip
 # Compile the X11 selection harness with the same objects as xwayland.so.
 cd clipbuild
 gcc -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -I. -I.. -Iinclude -I../include \
-    -o /work/cliptest /work/harness.c xwayland/xwayland.so.p/{image-selection,selection}.c.o \
+    -o /work/cliptest /work/harness.c xwayland/xwayland.so.p/{image-selection,image-export,selection}.c.o \
     $(pkg-config --cflags --libs libweston-9 wayland-server xcb xcb-xfixes cairo-xcb libpng) \
     -pthread

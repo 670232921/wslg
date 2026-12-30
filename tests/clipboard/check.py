@@ -35,23 +35,27 @@ def read_selection(target="TARGETS", *, expect_failure=False):
     return result.stdout
 
 
+def clip_command(sample=None):
+    workspace = Path(os.environ["WORKSPACE"])
+    return [
+        os.environ.get("BWRAP", "bwrap"), "--unshare-all", "--die-with-parent",
+        "--ro-bind", workspace / "runtime", "/", "--dev", "/dev", "--proc", "/proc",
+        "--tmpfs", "/tmp", "--share-net",
+        "--ro-bind", os.environ["XAUTHORITY"], "/tmp/authority",
+        "--ro-bind", workspace / "cliptest", "/tmp/cliptest",
+        *(["--ro-bind", sample, "/tmp/source"] if sample else []), "--clearenv",
+        "--setenv", "PATH", "/usr/bin:/usr/sbin", "--setenv", "DISPLAY", os.environ["DISPLAY"],
+        "--setenv", "XAUTHORITY", "/tmp/authority", "--setenv", "HOME", "/tmp",
+        "--chdir", "/tmp", "--", "/tmp/cliptest",
+    ]
+
+
 @contextmanager
 def offer(data, mime="image/bmp"):
-    workspace = Path(os.environ["WORKSPACE"])
     with tempfile.TemporaryDirectory() as temp:
         sample = Path(temp, "source")
         sample.write_bytes(data)
-        cmd = [
-            os.environ.get("BWRAP", "bwrap"), "--unshare-all", "--die-with-parent",
-            "--ro-bind", workspace / "runtime", "/", "--dev", "/dev", "--proc", "/proc",
-            "--tmpfs", "/tmp", "--share-net",
-            "--ro-bind", os.environ["XAUTHORITY"], "/tmp/authority",
-            "--ro-bind", workspace / "cliptest", "/tmp/cliptest",
-            "--ro-bind", sample, "/tmp/source", "--clearenv",
-            "--setenv", "PATH", "/usr/bin:/usr/sbin", "--setenv", "DISPLAY", os.environ["DISPLAY"],
-            "--setenv", "XAUTHORITY", "/tmp/authority", "--setenv", "HOME", "/tmp",
-            "--chdir", "/tmp", "--", "/tmp/cliptest", "/tmp/source", mime,
-        ]
+        cmd = clip_command(sample) + ["/tmp/source", mime]
         with sp.Popen(cmd, stdout=sp.PIPE) as server:
             try:
                 if server.stdout.readline().strip() != b"ready":
@@ -63,6 +67,28 @@ def offer(data, mime="image/bmp"):
                     server.wait(timeout=4)
                 except sp.TimeoutExpired:
                     server.kill()
+
+
+def export_selection(data, target="image/png", mime="image/bmp"):
+    """Keep the source alive across both TARGETS and the data request."""
+    with sp.Popen(["xclip", "-quiet", "-i", "-selection", "clipboard", "-target", target],
+                  stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.DEVNULL) as owner:
+        try:
+            owner.stdin.write(data)
+            owner.stdin.close()
+            for _ in range(100):
+                try:
+                    if target.encode() in read_selection().splitlines():
+                        break
+                except sp.CalledProcessError:
+                    pass  # Owner has not yet claimed the selection.
+                time.sleep(0.01)
+            else:
+                raise RuntimeError("X11 owner did not advertise the requested target")
+            return sp.check_output(clip_command() + ["--export", mime], timeout=18)
+        finally:
+            owner.terminate()
+            owner.wait(timeout=4)
 
 
 def xdotool(*args):
@@ -98,6 +124,35 @@ print(image.get_width(), image.get_height())
 """
                 size = sp.check_output([sys.executable, "-c", code], text=True, timeout=10)
                 self.assertEqual(size.strip(), "%d %d" % image.size)
+
+    def test_export_png_as_dib(self):
+        for image in (noise(17, 13), noise(1032, 1844),
+                      Image.new("RGB", (3840, 2160), (131, 202, 249))):
+            with self.subTest(size=image.size):
+                raw = export_selection(encode(image, "PNG"))
+                self.assertEqual(raw[:2], b"BM")
+                # RDP strips the 14-byte BITMAPFILEHEADER before sending CF_DIB.
+                with Image.open(io.BytesIO(raw[14:]), formats=["DIB"]) as dib:
+                    self.assertEqual(dib.size, image.size)
+                    self.assertTrue(dib.convert("RGB").tobytes() == image.tobytes())
+
+    def test_export_alpha(self):
+        image = Image.new("RGBA", (13, 7), (0, 4, 9, 0))
+        image.putpixel((2, 6), (11, 222, 37, 255))
+        raw = export_selection(encode(image, "PNG"))
+        with Image.open(io.BytesIO(raw)) as bmp:
+            self.assertEqual(bmp.getpixel((0, 0)), (255, 255, 255))
+            self.assertEqual(bmp.getpixel((2, 6)), (11, 222, 37))
+
+    def test_export_invalid(self):
+        valid = encode(noise(17, 13), "PNG")
+        for bad in (b"not PNG", valid[:32],
+                    encode(Image.new("RGB", (32769, 1)), "PNG")):
+            self.assertEqual(export_selection(bad), b"")
+
+    def test_export_text(self):
+        data = "UTF-8 文本".encode("utf-8")
+        self.assertEqual(export_selection(data, "UTF8_STRING", "text/plain;charset=utf-8"), data)
 
     def test_text(self):
         data = "普通文本 mixed".encode("utf-8")
